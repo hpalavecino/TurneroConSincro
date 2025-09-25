@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Módulo 2 - Visualización de Turnos</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f0f4f8;
+            color: #333;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .header {
+            text-align: center;
+            font-size: 2.5em;
+            color: #2c3e50;
+            margin-bottom: 10px;
+        }
+        .direccion {
+            text-align: center;
+            font-size: 1.2em;
+            color: #2c3e50;
+            margin-bottom: 20px;
+        }
+        .turno-actual {
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            font-size: 2em;
+            text-align: center;
+            color: #27ae60;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        .historial {
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .historial h2 {
+            color: #2c3e50;
+            margin-bottom: 15px;
+        }
+        .historial ul {
+            list-style-type: none;
+            padding: 0;
+        }
+        .historial li {
+            font-size: 1.2em;
+            margin: 10px 0;
+            color: #333;
+        }
+        .footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 20px;
+        }
+        .footer .btn {
+            padding: 8px 12px;
+            background-color: #3498db;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.3s ease;
+        }
+        .footer .btn:hover {
+            background-color: #2980b9;
+        }
+        .footer .texto-derecha {
+            font-size: 0.9em;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Nombre de la Empresa -->
+        <div class="header">
+            Nombre de la Empresa
+        </div>
+
+        <!-- Dirección de la Empresa -->
+        <div class="direccion">
+            Dirección de la Empresa
+        </div>
+
+        <!-- Turno Actual -->
+        <div class="turno-actual" id="turno-actual">
+            NO HAY TURNO ACTUAL.
+        </div>
+
+        <!-- Historial de Turnos -->
+        <div class="historial">
+            <h2>Historial de Turnos</h2>
+            <ul id="historial-turnos"></ul>
+        </div>
+
+        <!-- Pie de Página -->
+        <div class="footer">
+            <button class="btn" id="toggleVoz">Desactivar Voz</button>
+            <div class="texto-derecha">
+                Turneros Personalizados - Contacto: hpalavecino@gmail.com
+            </div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        let vozActiva = true; // Estado de la voz (activa por defecto)
+
+        // Función para anunciar un turno por voz
+        function anunciarTurno(sector, numero, box) {
+            if (!vozActiva) return; // No anunciar si la voz está desactivada
+
+            let mensaje;
+            if (sector) {
+                mensaje = `${sector}, Número ${numero}, pasar por Box ${box}`;
+            } else {
+                mensaje = `Número ${numero}, pasar por Box ${box}`;
+            }
+            const utterance = new SpeechSynthesisUtterance(mensaje);
+            utterance.lang = 'es-ES'; // Configura el idioma a español
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // Función para actualizar la visualización del turno actual y el historial
+        function actualizarTurno(data) {
+            const { turnoActual, historial } = data;
+
+            // Mostrar el turno actual
+            const turnoActualDiv = document.getElementById('turno-actual');
+            if (turnoActual && turnoActual.numero && turnoActual.box) {
+                if (turnoActual.sector) {
+                    turnoActualDiv.textContent = `${turnoActual.sector.toUpperCase()} - N° ${turnoActual.numero} - BOX ${turnoActual.box}`;
+                } else {
+                    turnoActualDiv.textContent = `N° ${turnoActual.numero} - BOX ${turnoActual.box}`;
+                }
+
+                // Anunciar el turno por voz
+                anunciarTurno(turnoActual.sector, turnoActual.numero, turnoActual.box);
+            } else {
+                turnoActualDiv.textContent = "NO HAY TURNO ACTUAL.";
+            }
+
+            // Actualizar el historial
+            const historialTurnosUl = document.getElementById('historial-turnos');
+            historialTurnosUl.innerHTML = historial
+                .map(turno => {
+                    if (turno.sector) {
+                        return `<li>${turno.sector} - N° ${turno.numero} - Box ${turno.box}</li>`;
+                    } else {
+                        return `<li>N° ${turno.numero} - Box ${turno.box}</li>`;
+                    }
+                })
+                .join('');
+        }
+
+        // Escuchar actualizaciones del servidor
+        socket.on('actualizarTurno', actualizarTurno);
+
+        // Cargar el estado inicial al abrir la página
+        socket.emit('solicitarEstadoInicial');
+        socket.on('estadoInicial', actualizarTurno);
+
+        // Función para desactivar/activar la voz
+        function toggleVoz() {
+            vozActiva = !vozActiva;
+            const botonVoz = document.getElementById('toggleVoz');
+            botonVoz.textContent = vozActiva ? 'Desactivar Voz' : 'Activar Voz';
+        }
+
+        // Asignar la función al botón de desactivar/activar voz
+        document.getElementById('toggleVoz').addEventListener('click', toggleVoz);
+    </script>
+</body>
+</html>
